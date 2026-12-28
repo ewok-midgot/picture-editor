@@ -52,6 +52,12 @@ input[type=color]{width:100%;height:44px;padding:3px;border:1px solid var(--line
 #sheet p{color:#aab0b5}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:14px 8px;margin-top:14px}
 .frame{padding:0;border:0;background:none;color:var(--sheetink);text-align:left;font-size:13px;min-width:0}
+.wait span{display:flex;align-items:center;justify-content:center;aspect-ratio:1;background:#26282b;color:#eee;margin-bottom:3px;padding:6px;text-align:center}
+.wait.on span{animation:pulse 1.6s ease-in-out infinite alternate}
+.wait.bad span{box-shadow:inset 0 0 0 2px #f0634c}
+.wait b{display:block;font-weight:400;color:#aab0b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes pulse{to{background:#4a4e53}}
+@media(prefers-reduced-motion:reduce){.wait.on span{animation:none}}
 .frame img{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:#26282b;margin-bottom:3px}
 dialog{border:0;border-radius:10px;background:var(--table);color:var(--ink);width:min(600px,calc(100vw - 24px));max-width:none;max-height:92dvh;padding:16px;overflow:auto}
 dialog::backdrop{background:rgba(0,0,0,.7)}
@@ -108,7 +114,7 @@ dialog img{display:block;max-width:100%;max-height:55vh;margin:auto}
     <button class="go" id="saveText">Save to gallery</button>
   </section>
 
-  <div id="job" hidden role="status"><span id="jobText"></span><button id="stop">Stop waiting</button></div>
+  <div id="job" hidden role="status"><span id="jobText"></span><button id="seeSheet">See gallery</button></div>
   <p id="msg" role="alert" hidden></p>
 </main>
 
@@ -160,7 +166,7 @@ async function put(meta,blob){
 async function getFile(m){const b=await ask((await dbReady).transaction('files').objectStore('files').get(m.id));return b?new Blob([b],{type:m.type||'image/png'}):null}
 
 /* ---------- picture on the stage ---------- */
-let pic=null, past=[], texts=[], sel=-1, busy=false, tab='ai';
+let pic=null, past=[], texts=[], sel=-1, tab='ai';
 const canvas=$('canvas'), ctx=canvas.getContext('2d');
 const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('That picture could not be opened.'));i.src=src});
 const toBlob=(c,type,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(Error('Not enough memory for this picture.')),type,q));
@@ -190,7 +196,7 @@ function refresh(){
   $('promptLabel').textContent=pic?'What should change?':'Describe a new picture';
   $('prompt').placeholder=pic?'Make the sky a stormy sunset and keep everything else the same':'A red fox asleep in tall grass, early morning light';
   const auto=$('ratio').options[0];auto.textContent=pic?'Same as picture':'Square';
-  $('run').textContent=busy?'Working…':pic?'Edit picture':'Create picture';$('run').disabled=busy;
+  $('run').textContent=pic?'Edit picture':'Create picture';
   $('price').textContent='About $'+(OUT[$('res').value]+(pic?INPUT:0)).toFixed(3)+' each, paid from your WaveSpeed credit.';
   const canText=local;
   for(const id of['words','font','style','color','size','addText','saveText'])$(id).disabled=!canText;
@@ -266,60 +272,69 @@ async function keep(meta,blob,url){
   catch{throw Error('The picture was made but this browser could not save it to the gallery (storage full or private browsing).')}
   await gallery();
 }
+/* Every press is its own job. Jobs with an id are remembered, so closing the page doesn't lose them. */
+let jobs=[], ready=0;
+const remember=()=>store.set('ws-jobs',JSON.stringify(jobs.filter(j=>j.id&&!j.over).map(({id,prompt})=>({id,prompt}))));
+const drop=job=>{jobs=jobs.filter(j=>j!==job);remember();render()};
 $('run').onclick=()=>guard(async()=>{
   const prompt=$('prompt').value.trim();
   if(!prompt)throw Error(pic?'Describe the change you want first.':'Describe the picture you want first.');
   if(!store.get('ws-key')){openKey();return}
   const body={prompt,resolution:$('res').value,output_format:'png',background:$('trans').checked?'transparent':'auto'};
   if($('ratio').value)body.aspect_ratio=$('ratio').value;
-  setBusy('Sending…');
-  try{
-    let path=MODEL;
-    if(pic){
-      path+='/edit';
-      if(pic.bmp){const b=await flat(), f=new FormData();f.append('file',b,b.type==='image/png'?'picture.png':'picture.jpg');
-        const up=await call('media/upload/binary',{method:'POST',body:f});
-        if(!up.download_url)throw Error('WaveSpeed did not accept the picture upload.');
-        body.images=[up.download_url]}
-      else body.images=[pic.url];
-    }
-    const j=await call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const job={prompt}, input=pic?source():null;
+  jobs.push(job);render();
+  work(job,async()=>{
+    if(input)body.images=[await input];
+    const j=await patient(()=>call(MODEL+(input?'/edit':''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
     if(!j.id)throw Error('WaveSpeed did not start the job.');
-    store.set('ws-job',JSON.stringify({id:j.id,prompt}));
-    await follow({id:j.id,prompt});
-  }finally{setBusy(null)}
+    job.id=j.id;remember();
+  });
 });
-let run=0;
+/* Address of the picture on the stage, uploading it once and reusing that for repeat presses. */
+function source(){
+  if(!pic.bmp)return Promise.resolve(pic.url);
+  const p=pic, plain=!hasText();
+  if(plain&&p.up)return p.up;
+  const up=(async()=>{
+    const b=await flat(), f=()=>{const d=new FormData();d.append('file',b,b.type==='image/png'?'picture.png':'picture.jpg');return d};
+    const u=await patient(()=>call('media/upload/binary',{method:'POST',body:f()}));
+    if(!u.download_url)throw Error('WaveSpeed did not accept the picture upload.');
+    return u.download_url;
+  })();
+  if(plain){p.up=up;up.catch(()=>{p.up=null})}
+  return up;
+}
+/* "Too many requests" means nothing was started, so it is safe to send again. */
+async function patient(fn){for(let n=1;;n++){try{return await fn()}catch(e){if(e.status!==429||n>5)throw e;await wait(3000*n)}}}
+async function work(job,start){
+  try{if(start)await start();await follow(job)}
+  catch(e){job.err=e.message||'Something went wrong.';render()}
+}
 async function follow(job){
-  const me=++run, t0=Date.now();
-  while(me===run){
-    setBusy('Making your picture… '+Math.round((Date.now()-t0)/1000)+'s',true);
+  while(jobs.includes(job)){
     let r;
     try{r=await call('predictions/'+encodeURIComponent(job.id)+'/result')}
     catch(e){if(e.net||e.status===429||e.status>=500){await wait(4000);continue}
-      if(e.status!==401&&e.status!==403)store.set('ws-job',null);throw e}
-    if(me!==run)return;
+      if(e.status!==401&&e.status!==403){job.over=true;remember()}throw e}
+    if(!jobs.includes(job))return;
     if(r.status==='completed'){
       const url=(r.outputs||[])[0];
-      if(!url){store.set('ws-job',null);throw Error('WaveSpeed finished but sent no picture back.')}
+      if(!url){job.over=true;remember();throw Error('WaveSpeed finished but sent no picture back.')}
       let blob=null;
-      try{const g=await fetch(url);if(g.ok){const b=await g.blob();blob=/^image\//.test(b.type)?b:new Blob([b],{type:'image/png'})}}catch{}
-      let next;try{next=blob?await fromBlob(blob):{url}}catch{blob=null;next={url}}
-      show(next);
+      try{const g=await fetch(url);if(g.ok){const b=await g.blob();blob=/^image\//.test(b.type)?b:new Blob([b],{type:'image/png'});await fromBlob(blob)}}catch{blob=null}
       await keep({prompt:job.prompt},blob,url);
-      store.set('ws-job',null);
-      if(!blob)say("The picture is ready, but this page isn't allowed to copy it. Open it in the gallery and save it to your phone. Adding text to it won't work until you open the saved copy.");
+      ready++;drop(job);
+      if(!blob)say("A picture is ready, but this page isn't allowed to copy it. Open it in the gallery and save it to your phone. Adding text to it won't work until you open the saved copy.");
       return;
     }
-    if(['failed','cancelled','timeout','deleted'].includes(r.status)){store.set('ws-job',null);throw Error('WaveSpeed could not make this one: '+(r.error||r.status))}
-    await wait(2000);
+    if(['failed','cancelled','timeout','deleted'].includes(r.status)){job.over=true;remember();throw Error('WaveSpeed could not make this one: '+(r.error||r.status))}
+    await wait(2000+300*jobs.length);
   }
 }
-$('stop').onclick=()=>{if(confirm("Stop waiting? The picture won't be added to your gallery, and you may still be charged.")){run++;store.set('ws-job',null);setBusy(null)}};
+$('seeSheet').onclick=()=>{ready=0;render();$('sheet').scrollIntoView({behavior:'smooth'})};
 
 /* ---------- interface ---------- */
-function setBusy(t,stoppable){busy=!!t;$('job').hidden=!t;$('jobText').textContent=t||'';$('stop').hidden=!stoppable;
-  $('run').disabled=busy;$('run').textContent=busy?'Working…':pic?'Edit picture':'Create picture'}
 function say(t){$('msg').hidden=!t;$('msg').textContent=t||'';if(t)$('msg').scrollIntoView({block:'nearest',behavior:'smooth'})}
 async function guard(fn){say('');try{await fn()}catch(e){say(e.message||'Something went wrong.')}}
 function setTab(t){tab=t;$('ai').hidden=t!=='ai';$('text').hidden=t!=='text';$('tabAI').setAttribute('aria-selected',t==='ai');$('tabText').setAttribute('aria-selected',t==='text');
@@ -337,12 +352,26 @@ $('res').onchange=refresh;
 for(const r of['','1:1','4:5','5:4','3:4','4:3','2:3','3:2','9:16','16:9','1:2','2:1','9:21','21:9','1:3','3:1'])$('ratio').add(new Option(r,r));
 
 let cur=null, curBlob=null, curUrl=null;
+let list=[];
 async function gallery(){
-  let list=[];try{list=await ask((await dbReady).transaction('meta').objectStore('meta').getAll())}
-  catch{$('empty').textContent="This browser isn't letting the page save pictures. Turn off Private Browsing to use the gallery.";return}
-  $('empty').hidden=!!list.length;
-  $('grid').replaceChildren(...list.reverse().map(m=>{const b=document.createElement('button'),i=new Image();b.className='frame';i.src=m.thumb;i.alt=m.prompt;i.loading='lazy';
-    b.append(i,String(m.id));b.onclick=()=>guard(()=>view(m));return b}));
+  try{list=(await ask((await dbReady).transaction('meta').objectStore('meta').getAll())).reverse()}
+  catch{$('empty').textContent="This browser isn't letting the page save pictures. Turn off Private Browsing to use the gallery.";$('empty').hidden=false;return}
+  render();
+}
+function frame(cls,name,click){const b=document.createElement('button');b.className='frame '+cls;b.setAttribute('aria-label',name);b.onclick=click;return b}
+function render(){
+  const going=jobs.filter(j=>!j.err).length, bad=jobs.length-going;
+  $('job').hidden=!(jobs.length||ready);
+  $('jobText').textContent=[going&&going+' on the way',ready&&ready+' ready',bad&&bad+' failed'].filter(Boolean).join(', ');
+  $('empty').hidden=!!(list.length||jobs.length);
+  $('grid').replaceChildren(...[...jobs].reverse().map(j=>{
+    const b=frame('wait '+(j.err?'bad':'on'),(j.err?'Failed: ':'Making: ')+j.prompt,()=>tapJob(j)), s=document.createElement('span'), t=document.createElement('b');
+    s.textContent=j.err?'Failed. Tap to see why':'Making…';t.textContent=j.prompt;b.append(s,t);return b;
+  }),...list.map(m=>{const b=frame('',m.prompt,()=>guard(()=>view(m))),i=new Image();i.src=m.thumb;i.alt='';i.loading='lazy';b.append(i,String(m.id));return b}));
+}
+function tapJob(j){
+  if(!j.err){if(confirm("Stop waiting for this one? It won't be added to your gallery, and you may still be charged."))drop(j);return}
+  $('prompt').value=j.prompt;drop(j);setTab('ai');say(j.err+' Your words are back in the box so you can change them and try again.');
 }
 async function view(m){
   cur=m;curBlob=await getFile(m);if(curUrl)URL.revokeObjectURL(curUrl);curUrl=curBlob?URL.createObjectURL(curBlob):null;
@@ -372,7 +401,11 @@ $('keyTest').onclick=async()=>{if(!$('key').value.trim()){$('keyMsg').textConten
 
 refresh();gallery();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
-try{const j=JSON.parse(store.get('ws-job'));if(j&&store.get('ws-key'))guard(async()=>{try{await follow(j)}finally{setBusy(null)}})}catch{}
+try{
+  const old=JSON.parse(store.get('ws-job'));store.set('ws-job',null);
+  jobs=[...(old?[old]:[]),...(JSON.parse(store.get('ws-jobs'))||[])];
+  remember();render();jobs.forEach(j=>work(j));
+}catch{}
 </script>
 </body>
 </html>
