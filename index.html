@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Picture Editor">
+<meta name="referrer" content="no-referrer">
+<title>Picture Editor</title>
+<style>
+:root{color-scheme:light dark;--table:#e6e8ea;--card:#f7f8f8;--ink:#17191b;--soft:#5b6167;--line:#c6cacd;--mark:#c42d17;--onmark:#fff;--sheet:#131416;--sheetink:#e9b44c}
+@media(prefers-color-scheme:dark){:root{--table:#1d1f22;--card:#292c30;--ink:#f0f1f2;--soft:#a5abb1;--line:#42474c;--mark:#f0634c;--onmark:#1c0905;--sheet:#0c0d0e}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--table);color:var(--ink);font:16px/1.4 "Avenir Next",Avenir,system-ui,sans-serif}
+main,header{max-width:640px;margin:auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+header{display:flex;align-items:center;justify-content:space-between;padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:10px}
+h1,h2{font-family:"Avenir Next Condensed","Arial Narrow",system-ui,sans-serif;font-weight:700;margin:0;line-height:1.1}
+h1{font-size:24px}h2{font-size:21px}
+button,select,textarea,input{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);font-weight:600;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.45;cursor:default}
+.go{background:var(--mark);border-color:var(--mark);color:var(--onmark);width:100%;min-height:50px}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+textarea,select,input[type=password],input[type=text]{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+textarea{resize:vertical;display:block}
+label{display:block;font-size:14px;color:var(--soft);min-width:0}
+label>select,label>textarea,label>input{margin-top:4px;color:var(--ink);font-size:16px}
+#stage{position:relative;border-radius:4px;overflow:hidden;background:var(--card);border:1px solid var(--line);min-height:240px;display:flex;align-items:center;justify-content:center}
+#stage.over{outline:3px solid var(--mark)}
+#stage canvas,#stage img{display:block;max-width:100%;max-height:62vh}
+.see{background:repeating-conic-gradient(#bbb 0 25%,#eee 0 50%) 0 0/20px 20px}
+#canvas.dragging-on{touch-action:none;cursor:move}
+#open{position:absolute;inset:0;width:100%;border:2px dashed var(--line);border-radius:4px;background:none;font-size:18px}
+#open small{display:block;font-weight:400;color:var(--soft);margin-top:4px}
+.row{display:flex;gap:8px;margin-top:10px}.row>*{flex:1}
+.tabs{display:flex;gap:20px;margin:18px 0 12px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;border-radius:0;padding:8px 0;color:var(--soft);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs [aria-selected=true]{color:var(--ink);border-color:var(--mark)}
+.panel>*+*{margin-top:12px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:16px}
+.check input{width:22px;height:22px;margin:0;accent-color:var(--mark)}
+input[type=range]{width:100%;height:44px;margin:0!important;accent-color:var(--mark)}
+input[type=color]{width:100%;height:44px;padding:3px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.note{font-size:14px;color:var(--soft);margin:8px 0 0}
+#msg{margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--mark);background:var(--card);overflow-wrap:anywhere}
+#job{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+#sheet{margin-top:32px;background:var(--sheet);color:#eee;padding:18px max(16px,env(safe-area-inset-left)) calc(28px + env(safe-area-inset-bottom));min-height:260px}
+#sheet>div{max-width:608px;margin:auto}
+#sheet p{color:#aab0b5}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:14px 8px;margin-top:14px}
+.frame{padding:0;border:0;background:none;color:var(--sheetink);text-align:left;font-size:13px;min-width:0}
+.frame img{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:#26282b;margin-bottom:3px}
+dialog{border:0;border-radius:10px;background:var(--table);color:var(--ink);width:min(600px,calc(100vw - 24px));max-width:none;max-height:92dvh;padding:16px;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog img{display:block;max-width:100%;max-height:55vh;margin:auto}
+#vtext{max-height:6em;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header><h1>Picture Editor</h1><button id="keyBtn">API key</button></header>
+<main>
+  <div id="stage">
+    <canvas id="canvas" hidden aria-label="Your picture"></canvas>
+    <img id="remote" alt="Your picture" hidden>
+    <button id="open">Open a picture<small>or skip this and describe a new one below</small></button>
+  </div>
+  <input type="file" id="file" accept="image/*" hidden>
+  <div class="row" id="tools" hidden>
+    <button id="replace">Open another</button><button id="undo">Undo</button><button id="clear">Clear</button>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabAI" aria-controls="ai" aria-selected="true">Edit with AI</button>
+    <button role="tab" id="tabText" aria-controls="text" aria-selected="false">Add text</button>
+  </div>
+
+  <section class="panel" id="ai" role="tabpanel" aria-labelledby="tabAI">
+    <label><span id="promptLabel"></span><textarea id="prompt" rows="4"></textarea></label>
+    <div class="row">
+      <label>Shape<select id="ratio"></select></label>
+      <label>Size<select id="res"><option value="1k">1K</option><option value="1.5k">1.5K</option><option value="2k">2K</option><option value="3k">3K</option></select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="trans">See-through background</label>
+    <button class="go" id="run"></button>
+    <p class="note" id="price"></p>
+  </section>
+
+  <section class="panel" id="text" role="tabpanel" aria-labelledby="tabText" hidden>
+    <label>Words<textarea id="words" rows="2" placeholder="Type here, then drag the words on the picture"></textarea></label>
+    <div class="row">
+      <label>Font<select id="font">
+        <option value='"Avenir Next",Avenir,Arial,sans-serif'>Clean</option>
+        <option value='Impact,"Arial Narrow",sans-serif'>Impact</option>
+        <option value='Georgia,serif'>Georgia</option>
+        <option value='"Marker Felt","Comic Sans MS",cursive'>Marker</option>
+        <option value='"Snell Roundhand",cursive'>Script</option>
+        <option value='"American Typewriter",Courier,monospace'>Typewriter</option></select></label>
+      <label>Style<select id="style"><option value="outline">Outlined</option><option value="plain">Plain</option><option value="box">On a box</option></select></label>
+    </div>
+    <div class="row">
+      <label>Color<input type="color" id="color" value="#ffffff"></label>
+      <label style="flex:2">Text size<input type="range" id="size" min="2" max="40" value="9"></label>
+    </div>
+    <div class="row"><button id="addText">Add another</button><button id="delText">Remove text</button></div>
+    <button class="go" id="saveText">Save to gallery</button>
+  </section>
+
+  <div id="job" hidden role="status"><span id="jobText"></span><button id="stop">Stop waiting</button></div>
+  <p id="msg" role="alert" hidden></p>
+</main>
+
+<section id="sheet"><div>
+  <h2>Gallery</h2>
+  <p id="empty">Every picture you make shows up here.</p>
+  <div id="grid"></div>
+</div></section>
+
+<dialog id="viewer" aria-label="Gallery picture">
+  <img id="vimg" class="see" alt="">
+  <p id="vtext"></p>
+  <p class="note" id="vnote" hidden>This one is only stored on WaveSpeed's site for now. Open it and save it before the link expires.</p>
+  <button class="go" id="vedit">Edit this picture</button>
+  <div class="row"><button id="vsave">Save or share</button><button id="vdel">Delete</button><button id="vclose">Close</button></div>
+</dialog>
+
+<dialog id="keyDlg" aria-label="API key">
+  <h2>WaveSpeed API key</h2>
+  <p class="note">Copy it from wavespeed.ai/accesskey. It stays in this browser and is only sent to WaveSpeed. Never paste it into the HTML file or share it.</p>
+  <label style="margin-top:12px">Key<input type="password" id="key" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <p class="note" id="keyMsg" role="status"></p>
+  <div class="row"><button id="keyTest">Test key</button><button id="keyClose">Close</button></div>
+  <button class="go" id="keySave" style="margin-top:10px">Save key</button>
+</dialog>
+
+<script>
+'use strict';
+const API='https://api.wavespeed.ai/api/v3/', MODEL='bytedance/seedream-v5.5';
+const OUT={'1k':.019,'1.5k':.019,'2k':.03325,'3k':.07505}, INPUT=.0076;
+const MAX=3840;
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v);return true}catch{return false}}};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- gallery storage ---------- */
+const dbReady=new Promise((ok,no)=>{const r=indexedDB.open('picture-editor',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('meta',{keyPath:'id',autoIncrement:true});r.result.createObjectStore('files')};
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+dbReady.catch(()=>{});
+const ask=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const done=t=>new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)});
+async function put(meta,blob){
+  const buf=blob&&await blob.arrayBuffer(), db=await dbReady, t=db.transaction(['meta','files'],'readwrite'), fin=done(t);
+  const id=await ask(t.objectStore('meta').add({...meta,type:blob&&blob.type,at:Date.now()}));
+  if(buf)t.objectStore('files').put(buf,id);
+  await fin; return id;
+}
+async function getFile(m){const b=await ask((await dbReady).transaction('files').objectStore('files').get(m.id));return b?new Blob([b],{type:m.type||'image/png'}):null}
+
+/* ---------- picture on the stage ---------- */
+let pic=null, past=[], texts=[], sel=-1, busy=false, tab='ai';
+const canvas=$('canvas'), ctx=canvas.getContext('2d');
+const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('That picture could not be opened.'));i.src=src});
+const toBlob=(c,type,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(Error('Not enough memory for this picture.')),type,q));
+
+async function fromBlob(blob){
+  const u=URL.createObjectURL(blob);
+  try{
+    const i=await loadImg(u), k=Math.min(1,MAX/Math.max(i.naturalWidth,i.naturalHeight));
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));
+    c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+    return {bmp:c,png:/png|webp|gif/.test(blob.type)};
+  }finally{URL.revokeObjectURL(u)}
+}
+function show(p,remember=true){
+  if(remember&&pic){past.push(pic);if(past.length>4)past.shift()}
+  pic=p;texts=[];sel=-1;$('words').value='';refresh();
+}
+function refresh(){
+  const local=!!(pic&&pic.bmp);
+  canvas.hidden=!local;$('remote').hidden=!pic||local;$('open').hidden=!!pic;$('tools').hidden=!pic;
+  $('stage').classList.toggle('see',!!pic);
+  if(pic&&!local)$('remote').src=pic.url;
+  if(local){canvas.width=pic.bmp.width;canvas.height=pic.bmp.height;draw()}
+  $('undo').disabled=!past.length;
+  canvas.classList.toggle('dragging-on',tab==='text');
+  $('promptLabel').textContent=pic?'What should change?':'Describe a new picture';
+  $('prompt').placeholder=pic?'Make the sky a stormy sunset and keep everything else the same':'A red fox asleep in tall grass, early morning light';
+  const auto=$('ratio').options[0];auto.textContent=pic?'Same as picture':'Square';
+  $('run').textContent=busy?'Working…':pic?'Edit picture':'Create picture';$('run').disabled=busy;
+  $('price').textContent='About $'+(OUT[$('res').value]+(pic?INPUT:0)).toFixed(3)+' each, paid from your WaveSpeed credit.';
+  const canText=local;
+  for(const id of['words','font','style','color','size','addText','saveText'])$(id).disabled=!canText;
+  $('delText').disabled=!canText||sel<0;
+}
+function box(t){
+  const fs=t.size/100*Math.min(canvas.width,canvas.height), lines=t.text.split('\n');
+  ctx.font=`700 ${fs}px ${t.font}`;
+  const w=Math.max(...lines.map(l=>ctx.measureText(l).width)), h=lines.length*fs*1.15;
+  return {fs,lines,w,h,x:t.x*canvas.width,y:t.y*canvas.height};
+}
+function draw(guides=true){
+  if(!pic||!pic.bmp)return;
+  ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(pic.bmp,0,0);
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+  texts.forEach((t,n)=>{
+    if(!t.text.trim())return;
+    const b=box(t), p=b.fs*.3, rgb=parseInt(t.color.slice(1),16);
+    const light=((rgb>>16)*.3+(rgb>>8&255)*.59+(rgb&255)*.11)>140, back=light?'#111':'#fff';
+    if(t.style==='box'){ctx.fillStyle=back;ctx.fillRect(b.x-b.w/2-p,b.y-b.h/2-p/2,b.w+p*2,b.h+p)}
+    b.lines.forEach((l,i)=>{const y=b.y-b.h/2+(i+.5)*b.fs*1.15;
+      if(t.style==='outline'){ctx.strokeStyle=back;ctx.lineWidth=b.fs*.14;ctx.strokeText(l,b.x,y)}
+      ctx.fillStyle=t.color;ctx.fillText(l,b.x,y)});
+    if(guides&&n===sel&&tab==='text'){const u=canvas.width/(canvas.clientWidth||canvas.width);
+      ctx.strokeStyle='#e0452e';ctx.lineWidth=2*u;ctx.setLineDash([6*u,4*u]);
+      ctx.strokeRect(b.x-b.w/2-p,b.y-b.h/2-p/2,b.w+p*2,b.h+p);ctx.setLineDash([])}
+  });
+}
+const hasText=()=>texts.some(t=>t.text.trim());
+async function flat(){draw(false);try{return await toBlob(canvas,pic.png?'image/png':'image/jpeg',.93)}finally{draw()}}
+
+/* ---------- text tool ---------- */
+function syncText(){const t=texts[sel];$('words').value=t?t.text:'';if(t)for(const k of['font','style','color','size'])$(k).value=t[k];refresh()}
+function newText(text=''){texts.push({text,x:.5,y:.5,font:$('font').value,style:$('style').value,color:$('color').value,size:+$('size').value});sel=texts.length-1}
+$('words').oninput=()=>{if(sel<0)newText();texts[sel].text=$('words').value;$('delText').disabled=false;draw()};
+for(const k of['font','style','color','size'])$(k).addEventListener('input',()=>{if(texts[sel]){texts[sel][k]=k==='size'?+$(k).value:$(k).value;draw()}});
+$('addText').onclick=()=>{sel=-1;$('words').value='';refresh();$('words').focus()};
+$('delText').onclick=()=>{texts.splice(sel,1);sel=texts.length-1;syncText()};
+let drag=null;
+const at=e=>{const r=canvas.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
+canvas.onpointerdown=e=>{
+  if(tab!=='text')return;const[x,y]=at(e);
+  for(let n=texts.length-1;n>=0;n--){const t=texts[n];if(!t.text.trim())continue;
+    const b=box(t), slack=22*canvas.width/canvas.clientWidth;
+    if(Math.abs(x*canvas.width-b.x)<b.w/2+slack&&Math.abs(y*canvas.height-b.y)<b.h/2+slack){
+      sel=n;syncText();drag=[x-t.x,y-t.y];canvas.setPointerCapture(e.pointerId);return}}
+};
+canvas.onpointermove=e=>{if(!drag||!texts[sel])return;const[x,y]=at(e),c=v=>Math.min(1,Math.max(0,v));texts[sel].x=c(x-drag[0]);texts[sel].y=c(y-drag[1]);draw()};
+canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
+$('saveText').onclick=()=>guard(async()=>{
+  if(!hasText())throw Error('Type some words first.');
+  const label='Text: '+texts.map(t=>t.text.trim()).filter(Boolean).join(' / '), blob=await flat();
+  await keep({prompt:label},blob);show({...await fromBlob(blob),png:pic.png});
+});
+
+/* ---------- WaveSpeed ---------- */
+const headers=()=>({Authorization:'Bearer '+store.get('ws-key')});
+async function call(path,opt={}){
+  let r;
+  try{r=await fetch(API+path,{...opt,headers:{...headers(),...opt.headers}})}
+  catch{const e=Error("Couldn't reach WaveSpeed. Check your internet. If this happens every time, WaveSpeed is blocking calls from web pages.");e.net=true;throw e}
+  let j={};try{j=await r.json()}catch{}
+  if(!r.ok||(j.code&&j.code>=400)){
+    const s=r.ok?j.code:r.status, e=Error(s===401||s===403?'WaveSpeed refused the API key. Check it under "API key".':s===429?'WaveSpeed is getting too many requests. Wait a minute and try again.':'WaveSpeed error '+s+': '+(j.message||'no details given'));
+    e.status=s;throw e}
+  return j.data||j;
+}
+async function keep(meta,blob,url){
+  let thumb=url;
+  if(blob){const f=await fromBlob(blob), k=Math.min(1,320/Math.max(f.bmp.width,f.bmp.height)), c=document.createElement('canvas');
+    c.width=Math.max(1,f.bmp.width*k);c.height=Math.max(1,f.bmp.height*k);c.getContext('2d').drawImage(f.bmp,0,0,c.width,c.height);thumb=c.toDataURL('image/png')}
+  try{await put({...meta,thumb,url},blob)}
+  catch{throw Error('The picture was made but this browser could not save it to the gallery (storage full or private browsing).')}
+  await gallery();
+}
+$('run').onclick=()=>guard(async()=>{
+  const prompt=$('prompt').value.trim();
+  if(!prompt)throw Error(pic?'Describe the change you want first.':'Describe the picture you want first.');
+  if(!store.get('ws-key')){openKey();return}
+  const body={prompt,resolution:$('res').value,output_format:'png',background:$('trans').checked?'transparent':'auto'};
+  if($('ratio').value)body.aspect_ratio=$('ratio').value;
+  setBusy('Sending…');
+  try{
+    let path=MODEL;
+    if(pic){
+      path+='/edit';
+      if(pic.bmp){const b=await flat(), f=new FormData();f.append('file',b,b.type==='image/png'?'picture.png':'picture.jpg');
+        const up=await call('media/upload/binary',{method:'POST',body:f});
+        if(!up.download_url)throw Error('WaveSpeed did not accept the picture upload.');
+        body.images=[up.download_url]}
+      else body.images=[pic.url];
+    }
+    const j=await call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!j.id)throw Error('WaveSpeed did not start the job.');
+    store.set('ws-job',JSON.stringify({id:j.id,prompt}));
+    await follow({id:j.id,prompt});
+  }finally{setBusy(null)}
+});
+let run=0;
+async function follow(job){
+  const me=++run, t0=Date.now();
+  while(me===run){
+    setBusy('Making your picture… '+Math.round((Date.now()-t0)/1000)+'s',true);
+    let r;
+    try{r=await call('predictions/'+encodeURIComponent(job.id)+'/result')}
+    catch(e){if(e.net||e.status===429||e.status>=500){await wait(4000);continue}
+      if(e.status!==401&&e.status!==403)store.set('ws-job',null);throw e}
+    if(me!==run)return;
+    if(r.status==='completed'){
+      const url=(r.outputs||[])[0];
+      if(!url){store.set('ws-job',null);throw Error('WaveSpeed finished but sent no picture back.')}
+      let blob=null;
+      try{const g=await fetch(url);if(g.ok){const b=await g.blob();blob=/^image\//.test(b.type)?b:new Blob([b],{type:'image/png'})}}catch{}
+      let next;try{next=blob?await fromBlob(blob):{url}}catch{blob=null;next={url}}
+      show(next);
+      await keep({prompt:job.prompt},blob,url);
+      store.set('ws-job',null);
+      if(!blob)say("The picture is ready, but this page isn't allowed to copy it. Open it in the gallery and save it to your phone. Adding text to it won't work until you open the saved copy.");
+      return;
+    }
+    if(['failed','cancelled','timeout','deleted'].includes(r.status)){store.set('ws-job',null);throw Error('WaveSpeed could not make this one: '+(r.error||r.status))}
+    await wait(2000);
+  }
+}
+$('stop').onclick=()=>{if(confirm("Stop waiting? The picture won't be added to your gallery, and you may still be charged.")){run++;store.set('ws-job',null);setBusy(null)}};
+
+/* ---------- interface ---------- */
+function setBusy(t,stoppable){busy=!!t;$('job').hidden=!t;$('jobText').textContent=t||'';$('stop').hidden=!stoppable;
+  $('run').disabled=busy;$('run').textContent=busy?'Working…':pic?'Edit picture':'Create picture'}
+function say(t){$('msg').hidden=!t;$('msg').textContent=t||'';if(t)$('msg').scrollIntoView({block:'nearest',behavior:'smooth'})}
+async function guard(fn){say('');try{await fn()}catch(e){say(e.message||'Something went wrong.')}}
+function setTab(t){tab=t;$('ai').hidden=t!=='ai';$('text').hidden=t!=='text';$('tabAI').setAttribute('aria-selected',t==='ai');$('tabText').setAttribute('aria-selected',t==='text');
+  refresh();say(t==='text'&&!(pic&&pic.bmp)?'Open a picture first, then add words to it.':'')}
+$('tabAI').onclick=()=>setTab('ai');$('tabText').onclick=()=>setTab('text');
+const openFile=f=>f&&guard(async()=>show(await fromBlob(f)));
+$('open').onclick=$('replace').onclick=()=>$('file').click();
+$('file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
+$('stage').ondragover=e=>{e.preventDefault();$('stage').classList.add('over')};
+$('stage').ondragleave=()=>$('stage').classList.remove('over');
+$('stage').ondrop=e=>{e.preventDefault();$('stage').classList.remove('over');openFile(e.dataTransfer.files[0])};
+$('undo').onclick=()=>{show(past.pop(),false)};
+$('clear').onclick=()=>show(null);
+$('res').onchange=refresh;
+for(const r of['','1:1','4:5','5:4','3:4','4:3','2:3','3:2','9:16','16:9','1:2','2:1','9:21','21:9','1:3','3:1'])$('ratio').add(new Option(r,r));
+
+let cur=null, curBlob=null, curUrl=null;
+async function gallery(){
+  let list=[];try{list=await ask((await dbReady).transaction('meta').objectStore('meta').getAll())}
+  catch{$('empty').textContent="This browser isn't letting the page save pictures. Turn off Private Browsing to use the gallery.";return}
+  $('empty').hidden=!!list.length;
+  $('grid').replaceChildren(...list.reverse().map(m=>{const b=document.createElement('button'),i=new Image();b.className='frame';i.src=m.thumb;i.alt=m.prompt;i.loading='lazy';
+    b.append(i,String(m.id));b.onclick=()=>guard(()=>view(m));return b}));
+}
+async function view(m){
+  cur=m;curBlob=await getFile(m);if(curUrl)URL.revokeObjectURL(curUrl);curUrl=curBlob?URL.createObjectURL(curBlob):null;
+  $('vimg').src=curUrl||m.url;$('vimg').alt=m.prompt;$('vtext').textContent=m.prompt;$('vnote').hidden=!!curBlob;$('viewer').showModal();
+}
+$('vclose').onclick=()=>$('viewer').close();
+$('vedit').onclick=()=>guard(async()=>{$('viewer').close();show(curBlob?await fromBlob(curBlob):{url:cur.url});scrollTo({top:0,behavior:'smooth'})});
+$('vsave').onclick=async()=>{
+  if(!curBlob){window.open(cur.url,'_blank','noopener');return}
+  const f=new File([curBlob],'picture-'+cur.id+(curBlob.type==='image/jpeg'?'.jpg':'.png'),{type:curBlob.type});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=curUrl;a.download=f.name;a.click();
+};
+$('vdel').onclick=()=>{if(!confirm('Delete this picture for good?'))return;
+  guard(async()=>{const t=(await dbReady).transaction(['meta','files'],'readwrite'),fin=done(t);t.objectStore('meta').delete(cur.id);t.objectStore('files').delete(cur.id);await fin;$('viewer').close();await gallery()})};
+
+function openKey(){$('key').value=store.get('ws-key')||'';$('keyMsg').textContent='';$('keyDlg').showModal()}
+function saveKey(){const k=$('key').value.trim();
+  if(/[^\x21-\x7e]/.test(k)){$('keyMsg').textContent='That key has a space or odd character in it. Copy it again.';return false}
+  if(!store.set('ws-key',k||null)){$('keyMsg').textContent="This browser won't save the key. Turn off Private Browsing.";return false}return true}
+$('keyBtn').onclick=openKey;$('keyClose').onclick=()=>$('keyDlg').close();
+$('keySave').onclick=()=>{if(saveKey())$('keyDlg').close()};
+$('keyTest').onclick=async()=>{if(!$('key').value.trim()){$('keyMsg').textContent='Paste your key first.';return}
+  if(!saveKey())return;$('keyMsg').textContent='Testing…';
+  try{const d=await call('balance');$('keyMsg').textContent='The key works.'+(typeof d.balance==='number'?' Balance: $'+d.balance.toFixed(2):'')}
+  catch(e){$('keyMsg').textContent=e.message}};
+
+refresh();gallery();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+try{const j=JSON.parse(store.get('ws-job'));if(j&&store.get('ws-key'))guard(async()=>{try{await follow(j)}finally{setBusy(null)}})}catch{}
+</script>
+</body>
+</html>
